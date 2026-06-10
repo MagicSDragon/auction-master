@@ -1,0 +1,190 @@
+// prisma/schema.prisma
+// ============================================================
+// Prisma 数据模型
+// 严格按照 init-sql/01_init_schema.sql 翻译，字段语义与 SQL 保持一致
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUM 定义（对应 SQL 中的 ENUM 字段）
+// ============================================================
+
+/// 竞拍场次状态枚举（对应 auctions.status）
+enum AuctionStatus {
+  pending    // 待开始
+  active     // 进行中
+  finished   // 已结束（正常结束，有成交结果）
+  cancelled  // 已取消（异常中止）
+
+  @@map("AuctionStatus")
+}
+
+/// 订单状态枚举（对应 orders.status）
+enum OrderStatus {
+  pending_payment  // 待付款
+  paid             // 已付款
+  shipped          // 已发货
+  completed        // 已完成
+  refunded         // 已退款
+
+  @@map("OrderStatus")
+}
+
+// ============================================================
+// 用户表 (users)
+// ============================================================
+model User {
+  id         BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  nickname   String    @db.VarChar(64)
+  avatarUrl  String?   @map("avatar_url") @db.VarChar(512)
+  phone      String    @unique @db.VarChar(20)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  // 关系：此用户作为主播发起的竞拍场次
+  streamedAuctions Auction[] @relation("StreamerAuctions")
+  // 关系：此用户出价记录
+  bidRecords       BidRecord[]
+  // 关系：此用户中标的订单
+  orders           Order[]
+
+  @@map("users")
+}
+
+// ============================================================
+// 商品表 (products)
+// ============================================================
+model Product {
+  id                       BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  name                     String    @db.VarChar(256)
+  description              String?   @db.Text
+  /// 商品图片 URL 数组（JSON Array）
+  imageUrls                Json      @map("image_urls")
+  /// 起拍价（单位：元）
+  startingPrice            Decimal   @map("starting_price") @db.Decimal(10, 2)
+  /// 最低加价幅度（单位：元）
+  minIncrement             Decimal   @map("min_increment") @db.Decimal(10, 2)
+  /// 一口价/封顶价（单位：元，NULL 表示无上限）
+  buyoutPrice              Decimal?  @map("buyout_price") @db.Decimal(10, 2)
+  /// 默认竞拍时长（单位：秒）
+  auctionDurationSeconds   Int       @map("auction_duration_seconds") @db.UnsignedInt
+  /// 延时触发时每次延长的秒数
+  extendSeconds            Int       @map("extend_seconds") @db.UnsignedInt
+  /// 延时触发阈值（单位：秒，最后 N 秒内出价则触发延长）
+  extendThresholdSeconds   Int       @map("extend_threshold_seconds") @db.UnsignedInt
+  createdAt                DateTime  @default(now()) @map("created_at")
+  updatedAt                DateTime  @updatedAt @map("updated_at")
+
+  // 关系
+  auctions Auction[]
+  orders   Order[]
+
+  @@map("products")
+}
+
+// ============================================================
+// 竞拍场次表 (auctions)
+// ============================================================
+model Auction {
+  id               BigInt         @id @default(autoincrement()) @db.UnsignedBigInt
+  productId        BigInt         @map("product_id") @db.UnsignedBigInt
+  streamerId       BigInt         @map("streamer_id") @db.UnsignedBigInt
+  status           AuctionStatus  @default(pending)
+  /// 当前最高出价金额（单位：元）
+  currentPrice     Decimal        @map("current_price") @db.Decimal(10, 2)
+  /// 当前最高出价者 ID（NULL 表示无人出价）
+  winnerId         BigInt?        @map("winner_id") @db.UnsignedBigInt
+  scheduledStartAt DateTime?      @map("scheduled_start_at")
+  startedAt        DateTime?      @map("started_at")
+  endedAt          DateTime?      @map("ended_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  // 关系
+  product    Product    @relation(fields: [productId], references: [id])
+  streamer   User       @relation("StreamerAuctions", fields: [streamerId], references: [id])
+  bidRecords BidRecord[]
+  order      Order?
+
+  // 索引（与 SQL DDL 一一对应）
+  @@index([status],                   name: "idx_status")
+  @@index([productId],                name: "idx_product_id")
+  @@index([streamerId],               name: "idx_streamer_id")
+  @@index([scheduledStartAt],         name: "idx_scheduled_start_at")
+  @@index([streamerId, status],       name: "idx_streamer_status")
+
+  @@map("auctions")
+}
+
+// ============================================================
+// 出价流水表 (bid_records)
+// 高写入量表 — Redis 异步落盘目标
+// ============================================================
+model BidRecord {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  auctionId  BigInt   @map("auction_id") @db.UnsignedBigInt
+  userId     BigInt   @map("user_id") @db.UnsignedBigInt
+  /// 出价金额（单位：元）
+  bidAmount  Decimal  @map("bid_amount") @db.Decimal(10, 2)
+  /// 出价到达服务端的毫秒级 Unix 时间戳（绝对权威，不信任客户端时间）
+  /// 使用 BigInt 存储毫秒时间戳（对应 SQL 的 BIGINT UNSIGNED）
+  bidAt      BigInt   @map("bid_at") @db.UnsignedBigInt
+  /// 客户端 IP（供风控参考，可为空）
+  clientIp   String?  @map("client_ip") @db.VarChar(45)
+  /// 是否有效出价（被超越后标记为 false）
+  isValid    Boolean  @default(true) @map("is_valid")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  // 关系
+  auction Auction @relation(fields: [auctionId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+
+  // 索引
+  @@index([auctionId, bidAmount, bidAt], name: "idx_auction_bid")
+  @@index([userId, bidAt],               name: "idx_user_bid")
+  @@index([auctionId, isValid],          name: "idx_auction_valid")
+
+  @@map("bid_records")
+}
+
+// ============================================================
+// 订单表 (orders)
+// ============================================================
+model Order {
+  id           BigInt      @id @default(autoincrement()) @db.UnsignedBigInt
+  /// 关联竞拍场次 ID（唯一约束：一场竞拍最多一个订单）
+  auctionId    BigInt      @unique @map("auction_id") @db.UnsignedBigInt
+  winnerId     BigInt      @map("winner_id") @db.UnsignedBigInt
+  productId    BigInt      @map("product_id") @db.UnsignedBigInt
+  /// 最终成交价（单位：元）
+  finalPrice   Decimal     @map("final_price") @db.Decimal(10, 2)
+  status       OrderStatus @default(pending_payment)
+  paidAt       DateTime?   @map("paid_at")
+  /// 实际退款金额（单位：元，NULL 表示未发生退款）
+  /// 退款金额可能小于 finalPrice（如部分退款场景），单独记录便于对账
+  refundAmount Decimal?    @map("refund_amount") @db.Decimal(10, 2)
+  /// 实际退款时间（退款成功回调后填写）
+  refundedAt   DateTime?   @map("refunded_at")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  // 关系
+  auction Auction @relation(fields: [auctionId], references: [id])
+  winner  User    @relation(fields: [winnerId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+
+  // 索引
+  @@index([winnerId],          name: "idx_winner_id")
+  @@index([status],            name: "idx_status")
+  @@index([winnerId, status],  name: "idx_winner_status")
+
+  @@map("orders")
+}

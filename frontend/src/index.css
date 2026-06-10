@@ -1,0 +1,282 @@
+/* ============================================================
+   src/index.css — 竞拍大师全局样式
+   职责：Tailwind v4 入口 + CSS 变量设计系统 + 全局工具类
+   ============================================================ */
+
+/* Tailwind v4 CSS-first 配置 */
+@import "tailwindcss";
+
+/* ——————————————————————————————————————————
+   字体工具类（配合 Google Fonts）
+   @theme 是 Tailwind v4 的主题配置方式
+   —————————————————————————————————————————— */
+@theme {
+  --font-bebas:  "Bebas Neue", sans-serif;
+  --font-cinzel: "Cinzel", serif;
+  --font-noto:   "Noto Sans SC", sans-serif;
+
+  /* 扩展颜色（引用 CSS 变量，实现双向绑定） */
+  --color-gold-primary:   var(--gold-primary);
+  --color-gold-bright:    var(--gold-bright);
+  --color-gold-dim:       var(--gold-dim);
+  --color-danger:         var(--danger-primary);
+  --color-bg-card:        var(--bg-card);
+  --color-bg-elevated:    var(--bg-elevated);
+  --color-text-primary:   var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted:     var(--text-muted);
+
+  /* 自定义动画 */
+  --animate-pulse-gold: pulseGold 2s ease-in-out infinite;
+  --animate-spin-slow:  spin 1s linear infinite;
+}
+
+/* ——————————————————————————————————————————
+   设计系统 CSS 变量（主设计规范，唯一权威来源）
+   —————————————————————————————————————————— */
+:root {
+  /* 背景层次 */
+  --bg-void:     #050508;   /* 最深背景，接近纯黑 */
+  --bg-base:     #0a0a0f;   /* 主背景 */
+  --bg-card:     #12121a;   /* 卡片背景 */
+  --bg-elevated: #1a1a26;   /* 悬浮层 */
+
+  /* 黄金主题色 */
+  --gold-primary: #d4a843;                  /* 主金色 */
+  --gold-bright:  #f5c842;                  /* 高亮金色（激活态） */
+  --gold-dim:     #8a6a20;                  /* 暗金（次要信息） */
+  --gold-glow:    rgba(212, 168, 67, 0.15); /* 金色光晕背景 */
+
+  /* 危险/警示色 */
+  --danger-primary: #e84040;               /* 被超越红 */
+  --danger-glow:    rgba(232, 64, 64, 0.2);
+
+  /* 文字 */
+  --text-primary:   #f0ead6;  /* 主文字（米白，不刺眼） */
+  --text-secondary: #8a8a9a;  /* 次要文字 */
+  --text-muted:     #4a4a5a;  /* 弱化文字 */
+
+  /* 边框 */
+  --border-subtle: rgba(212, 168, 67, 0.12);
+  --border-active: rgba(212, 168, 67, 0.4);
+
+  /* 紫色环境光系统（新增，用于背景光晕 / 按钮边框点缀） */
+  --ambient-purple-strong: rgba(120, 60, 200, 0.20);
+  --ambient-purple-mid:    rgba(100, 40, 180, 0.12);
+  --ambient-purple-soft:   rgba(80,  30, 160, 0.06);
+
+  /* 香槟金渐变（新增，用于价格数字文字渐变） */
+  --champagne-from: #fef3c7;  /* amber-100 */
+  --champagne-via:  #fbbf24;  /* yellow-400 */
+  --champagne-to:   #d97706;  /* amber-600 */
+}
+
+/* ——————————————————————————————————————————
+   全局基础样式
+   —————————————————————————————————————————— */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;           /* 移动端防止页面滚动（竞拍全屏体验）*/
+  background-color: var(--bg-void);
+  color: var(--text-primary);
+  font-family: "Noto Sans SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* 禁止文字选中，提升触摸体验 */
+  -webkit-user-select: none;
+  user-select: none;
+  /* 禁止长按菜单 */
+  -webkit-touch-callout: none;
+}
+
+#root {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 允许输入框选中 */
+input, textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* ——————————————————————————————————————————
+   光效工具类
+   —————————————————————————————————————————— */
+
+/* 金色光晕（卡片/按钮激活态） */
+.glow-gold {
+  box-shadow:
+    0 0 20px var(--gold-glow),
+    0 0 60px var(--gold-glow),
+    inset 0 1px 0 rgba(212, 168, 67, 0.2);
+}
+
+/* 危险/被超越红色光晕 */
+.glow-danger {
+  box-shadow:
+    0 0 20px var(--danger-glow),
+    0 0 60px var(--danger-glow);
+}
+
+/* 价格数字金色发光文字 */
+.text-glow-gold {
+  text-shadow:
+    0 0 20px rgba(212, 168, 67, 0.6),
+    0 0 40px rgba(212, 168, 67, 0.3);
+}
+
+/* 危险文字发光 */
+.text-glow-danger {
+  text-shadow:
+    0 0 20px rgba(232, 64, 64, 0.7),
+    0 0 40px rgba(232, 64, 64, 0.4);
+}
+
+/* ——————————————————————————————————————————
+   Toast 通知系统（纯 CSS，不引入额外库）
+   —————————————————————————————————————————— */
+.toast-container {
+  position: fixed;
+  top: 5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.toast {
+  padding: 0.75rem 1.5rem;
+  border-radius: 9999px;
+  font-size: 0.875rem;
+  font-family: "Noto Sans SC", sans-serif;
+  font-weight: 500;
+  animation: toastIn 0.3s ease-out, toastOut 0.3s ease-in 2.7s forwards;
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: 90vw;
+  text-align: center;
+}
+
+.toast-error {
+  background: rgba(232, 64, 64, 0.9);
+  color: #fff;
+  border: 1px solid rgba(232, 64, 64, 0.5);
+  box-shadow: 0 4px 24px rgba(232, 64, 64, 0.4);
+}
+
+.toast-success {
+  background: rgba(212, 168, 67, 0.9);
+  color: #050508;
+  border: 1px solid rgba(245, 200, 66, 0.5);
+  box-shadow: 0 4px 24px rgba(212, 168, 67, 0.4);
+}
+
+.toast-info {
+  background: rgba(26, 26, 38, 0.95);
+  color: var(--text-primary);
+  border: 1px solid var(--border-active);
+}
+
+/* ——————————————————————————————————————————
+   自定义动画关键帧
+   —————————————————————————————————————————— */
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(-12px) scale(0.95); }
+  to   { opacity: 1; transform: translateY(0)     scale(1); }
+}
+
+@keyframes toastOut {
+  from { opacity: 1; transform: translateY(0)     scale(1); }
+  to   { opacity: 0; transform: translateY(-12px) scale(0.95); }
+}
+
+@keyframes pulseGold {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.6; }
+}
+
+@keyframes shimmer {
+  0%   { background-position: -200% center; }
+  100% { background-position:  200% center; }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1;   transform: scale(1); }
+  50%       { opacity: 0.4; transform: scale(0.8); }
+}
+
+/* 金色流光效果（用于标题/价格突变时） */
+.shimmer-gold {
+  background: linear-gradient(
+    90deg,
+    var(--gold-dim) 0%,
+    var(--gold-bright) 30%,
+    var(--gold-primary) 50%,
+    var(--gold-bright) 70%,
+    var(--gold-dim) 100%
+  );
+  background-size: 200% auto;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer 2s linear infinite;
+}
+
+/* ——————————————————————————————————————————
+   网格纹理（App 背景顶层）
+   —————————————————————————————————————————— */
+.bg-grid-texture {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 39px,
+      rgba(212, 168, 67, 0.03) 39px,
+      rgba(212, 168, 67, 0.03) 40px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      transparent,
+      transparent 39px,
+      rgba(212, 168, 67, 0.03) 39px,
+      rgba(212, 168, 67, 0.03) 40px
+    );
+}
+
+/* 中心聚光灯渐变（App 背景中层） */
+.bg-spotlight {
+  background: radial-gradient(
+    ellipse 80% 60% at 50% 30%,
+    rgba(212, 168, 67, 0.06) 0%,
+    transparent 70%
+  );
+}
+
+/* ——————————————————————————————————————————
+   滚动条美化（WebKit）
+   —————————————————————————————————————————— */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--border-active);
+  border-radius: 2px;
+}

@@ -1,0 +1,149 @@
+# ============================================================
+# 「实时竞拍大师」基础设施 — Docker Compose 配置
+# ============================================================
+#
+# 【常用命令速查】
+#
+#   启动所有服务（后台运行）:
+#     docker compose up -d
+#
+#   停止所有服务（保留数据卷）:
+#     docker compose down
+#
+#   销毁所有数据（危险！清空数据卷）:
+#     docker compose down -v
+#
+#   查看所有服务日志（实时跟踪）:
+#     docker compose logs -f
+#
+#   只查看 MySQL 日志:
+#     docker compose logs -f mysql
+#
+#   只查看 Redis 日志:
+#     docker compose logs -f redis
+#
+#   进入 MySQL 交互式命令行:
+#     docker compose exec mysql mysql -u root -p${MYSQL_ROOT_PASSWORD}
+#
+#   进入 Redis CLI（带密码认证）:
+#     docker compose exec redis redis-cli -a ${REDIS_PASSWORD}
+#
+# ============================================================
+
+version: "3.9"
+
+# ============================================================
+# 命名数据卷：持久化存储，容器重启/销毁后数据不丢失
+# ============================================================
+volumes:
+  mysql_data:
+    driver: local
+  redis_data:
+    driver: local
+
+# ============================================================
+# 自定义网络：所有服务通信走内网，后续 Node.js 服务可直接加入
+# ============================================================
+networks:
+  auction_network:
+    driver: bridge
+    name: auction_network
+
+services:
+
+  # ==========================================================
+  # MySQL 8.0 服务
+  # ==========================================================
+  mysql:
+    image: mysql:8.0
+    container_name: auction_mysql
+    restart: unless-stopped
+
+    environment:
+      # 从 .env 文件读取，绝不硬编码密码
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      # 建议为应用单独创建非 root 账户
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+
+    command:
+      # 强制使用 utf8mb4 字符集与 unicode 排序规则，防止 emoji/中文乱码
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=mysql_native_password
+      # 开启慢查询日志（方便后续性能排查）
+      - --slow-query-log=ON
+      - --long-query-time=1
+      # 调大 innodb 缓冲池，提升高并发写入性能
+      - --innodb-buffer-pool-size=256M
+      # 竞拍场景写多读少，提升写入性能
+      - --innodb-flush-log-at-trx-commit=2
+      - --sync-binlog=0
+
+    ports:
+      # 暴露给本机调试工具（如 DataGrip、TablePlus）
+      - "${MYSQL_PORT:-3306}:3306"
+
+    volumes:
+      # 命名数据卷：持久化 MySQL 数据目录
+      - mysql_data:/var/lib/mysql
+      # 初始化 SQL 目录：容器首次启动时自动按字母顺序执行 .sql 文件
+      - ./init-sql:/docker-entrypoint-initdb.d
+
+    networks:
+      - auction_network
+
+    healthcheck:
+      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ==========================================================
+  # Redis 7.0 服务
+  # ==========================================================
+  redis:
+    image: redis:7.0-alpine
+    container_name: auction_redis
+    restart: unless-stopped
+
+    command:
+      - redis-server
+      # 启用密码认证
+      - --requirepass
+      - ${REDIS_PASSWORD}
+      # 开启 AOF 持久化（每次写操作追加日志，最大程度减少数据丢失）
+      - --appendonly
+      - "yes"
+      # AOF 刷盘策略：everysec（每秒刷盘，性能与安全的平衡点）
+      - --appendfsync
+      - everysec
+      # 最大内存限制（超出后按 allkeys-lru 策略淘汰最久未使用的 Key）
+      - --maxmemory
+      - ${REDIS_MAX_MEMORY:-256mb}
+      # 内存淘汰策略：竞拍场景下，牺牲不热的 Key 保住热数据
+      - --maxmemory-policy
+      - allkeys-lru
+      # 关闭危险命令（生产加固，防止 FLUSHALL/CONFIG 误操作）
+      # - --rename-command FLUSHALL ""
+      # - --rename-command CONFIG ""
+
+    ports:
+      # 宿主机 16379 → 容器内 6379（绕过 Windows Hyper-V 对 6379/6380 的端口保留锁定）
+      - "16379:6379"
+
+    volumes:
+      # 命名数据卷：持久化 AOF 文件和 RDB 快照
+      - redis_data:/data
+
+    networks:
+      - auction_network
+
+    healthcheck:
+      test: [ "CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

@@ -1,0 +1,42 @@
+# ============================================================
+# 前端 (Vite + React) .gitignore
+# 根目录 .gitignore 已覆盖大部分通用规则
+# 这里仅保留前端特有的补充项
+# ============================================================
+
+# 环境变量（绝对不能提交到 Git！）
+.env
+.env.*
+!.env.example
+
+# Node.js
+node_modules/
+dist/
+dist-ssr/
+.npm/
+
+# 日志
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 缓存
+.eslintcache
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Visual Studio / Windows 特定
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
